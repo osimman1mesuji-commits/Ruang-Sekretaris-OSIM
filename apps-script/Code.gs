@@ -34,9 +34,9 @@ function doGet(e) {
 }
 function publicBranding_(){
   const all=getBranding_();
-  const allowed=['app_name','subtitle','login_title','login_description','login_visual_title','login_visual_description','dashboard_title','dashboard_description','rules_title','rules_description','page404_title','page404_description','sidebar_org_name'];
+  const allowed=['app_name','subtitle','login_title','login_description','login_visual_title','login_visual_description','dashboard_title','dashboard_description','rules_title','rules_description','page404_title','page404_description','sidebar_org_name','workspace_name'];
   const out={};allowed.forEach(k=>{if(Object.prototype.hasOwnProperty.call(all,k))out[k]=all[k];});
-  const imageKeys=['sidebar_logo_asset_id','cover_logo_asset_id','login_visual_asset_id','dashboard_hero_asset_id','page404_asset_id'];
+  const imageKeys=['sidebar_logo_asset_id','cover_logo_asset_id','login_visual_asset_id','dashboard_hero_asset_id','page404_asset_id','workspace_logo_asset_id'];
   imageKeys.forEach(function(key){
     const id=String(all[key]||'');if(!id)return;
     const asset=findById_('Assets','asset_id',id);
@@ -126,7 +126,7 @@ function seedDefaults_() {
   upsertTemplate_({template_id:'proposal-osim-v1',name:'Proposal',doc_type:'proposal',category_id:'activity',description:'Template proposal kegiatan OSIM berdasarkan contoh Proposal Class Meeting 2026/2027.',version:'1.0',status:'active',config_json:JSON.stringify(proposalConfig),created_at:now,updated_at:now,updated_by:'system'});
   upsertTemplate_({template_id:'lpj-osim-draft-v1',name:'LPJ',doc_type:'lpj',category_id:'activity',description:'Kerangka awal LPJ terpisah; sesuaikan dengan contoh LPJ resmi yang digunakan OSIM.',version:'1.0',status:'active',config_json:JSON.stringify(lpjConfig),created_at:now,updated_at:now,updated_by:'system'});
   const defaults = {
-    app_name:'Ruang Sekretaris OSIM', subtitle:'MAN 1 MESUJI · SECRETARY WORKSPACE',
+    app_name:'Ruang Sekretaris OSIM', workspace_name:'Ruang OSIM', subtitle:'MAN 1 MESUJI · SECRETARY WORKSPACE',
     login_title:'Masuk ke ruang kerja sekretaris', dashboard_title:'Ruang Kerja Sekretaris',
     dashboard_description:'Pusat penyusunan, pengelolaan, dan pengarsipan dokumen OSIM MAN 1 Mesuji.',
     page404_title:'Halaman tidak ditemukan'
@@ -279,7 +279,7 @@ function uploadBrandAsset_(req) {
   if(!/^image\/(png|jpeg)$/.test(mime))throw new Error('Agar kompatibel dengan dokumen Google, aset identitas harus PNG atau JPEG.');
   const encoded=String(req.base64||'');if(!encoded||encoded.length*.75>APP.maxBrandAssetBytes)throw new Error('Ukuran aset maksimal 4 MB.');
   const placement=String(req.placement||'brand_logo');
-  const placements={brand_logo:['sidebar_logo_asset_id','cover_logo_asset_id'],sidebar_logo:['sidebar_logo_asset_id'],cover_logo:['cover_logo_asset_id'],login_visual:['login_visual_asset_id'],dashboard_hero:['dashboard_hero_asset_id'],page404:['page404_asset_id']};
+  const placements={brand_logo:['sidebar_logo_asset_id','cover_logo_asset_id'],sidebar_logo:['sidebar_logo_asset_id'],cover_logo:['cover_logo_asset_id'],login_visual:['login_visual_asset_id'],dashboard_hero:['dashboard_hero_asset_id'],page404:['page404_asset_id'],workspace_logo:['workspace_logo_asset_id']};
   if(!placements[placement])throw new Error('Lokasi gambar tampilan tidak dikenal.');
   const bytes=Utilities.base64Decode(encoded);const file=folderByName_('00 - Aset dan Logo').createFile(Utilities.newBlob(bytes,mime,name));
   const row={asset_id:Utilities.getUuid(),file_name:name,mime_type:mime,size_bytes:bytes.length,drive_file_id:file.getId(),purpose:'brand_asset',document_id:'',uploaded_by:actor.user_id,uploaded_at:new Date().toISOString(),expires_at:'',embedded_document_id:'',cleanup_status:'not_applicable',is_active:'TRUE'};
@@ -294,23 +294,66 @@ function exportGoogleDocAction_(req) {
   return {url:native.url,workspace_file_id:native.id,workspace_type:native.type};
 }
 function exportFile_(req) {
-  const actor=authUser_(req.token);const format=String(req.format||'').toLowerCase();if(!['pdf','docx','xlsx','pptx'].includes(format))throw new Error('Format ekspor belum didukung.');
-  const docRow=findById_('Documents','document_id',String(req.document_id||''));if(!docRow)throw new Error('Dokumen tidak ditemukan.');
+  const actor=authUser_(req.token);const format=String(req.format||'').toLowerCase();
+  if(!['pdf','docx','xlsx','pptx'].includes(format))throw new Error('Format ekspor belum didukung.');
+  const docRow=findById_('Documents','document_id',String(req.document_id||''));
+  if(!docRow)throw new Error('Dokumen tidak ditemukan.');
   const native=createWorkspaceFile_(docRow,actor,false);const source=DriveApp.getFileById(native.id);let blob;
-  const mimeByFormat={docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation'};
-  if(format==='pdf') blob=source.getAs(MimeType.PDF).setName(safeFileName_(docRow.title)+'.pdf');
+  const mimeByFormat={
+    pdf:MimeType.PDF,
+    docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+  };
+  if(format==='pdf')blob=source.getAs(MimeType.PDF);
   else {
     const expected=docRow.doc_type==='sheet'?'xlsx':docRow.doc_type==='slides'?'pptx':'docx';
     if(format!==expected)throw new Error('Format file tidak sesuai dengan jenis template. Format yang sesuai: '+expected.toUpperCase()+'.');
     const endpoint='https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(native.id)+'/export?mimeType='+encodeURIComponent(mimeByFormat[format]);
     const response=UrlFetchApp.fetch(endpoint,{method:'get',headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},muteHttpExceptions:true});
-    if(response.getResponseCode()!==200)throw new Error('Ekspor '+format.toUpperCase()+' gagal. Buka file Google Workspace lalu unduh dari menu File.');
-    blob=response.getBlob().setName(safeFileName_(docRow.title)+'.'+format);
+    if(response.getResponseCode()!==200)throw new Error('Ekspor '+format.toUpperCase()+' gagal. Periksa izin Google Drive dan layanan ekspor.');
+    blob=response.getBlob();
   }
-  const file=folderByName_('04 - Hasil Ekspor').createFile(blob);const exportId=Utilities.getUuid();
+  const fileName=safeFileName_(docRow.title)+'.'+format;blob.setName(fileName);
+  const file=upsertExportFile_(docRow,format,blob,actor,fileName);
+  const exportId=Utilities.getUuid();
   appendObject_('Export_Log',{export_id:exportId,document_id:docRow.document_id,format:format,drive_file_id:file.getId(),file_name:file.getName(),created_at:new Date().toISOString(),created_by:actor.user_id,status:'success'});
-  audit_(actor,'export','Export_Log',exportId,'Dokumen diekspor ke '+format.toUpperCase()+'.');
-  return {url:file.getUrl(),file_id:file.getId(),file_name:file.getName()};
+  audit_(actor,'export','Export_Log',exportId,'Dokumen diekspor ke '+format.toUpperCase()+'; file Drive diperbarui bila sudah tersedia.');
+  const result={url:file.getUrl(),download_url:'https://drive.google.com/uc?export=download&id='+encodeURIComponent(file.getId()),file_id:file.getId(),file_name:file.getName(),format:format,mime_type:blob.getContentType(),size_bytes:blob.getBytes().length};
+  const includeDownload=req.include_download!==false&&String(req.include_download).toLowerCase()!=='false';
+  // Keep the JSON response bounded. Very large exports remain safely stored in Drive.
+  if(includeDownload&&result.size_bytes<=18*1024*1024)result.base64=Utilities.base64Encode(blob.getBytes());
+  else if(includeDownload)result.direct_download=false;
+  return result;
+}
+
+function upsertExportFile_(docRow,format,blob,filename){
+  const folder=folderByName_('04 - Hasil Ekspor');
+  const marker='RuangSekretarisOSIM|'+String(docRow.document_id)+'|'+format;
+  const logs=readRows_('Export_Log').filter(r=>String(r.document_id)===String(docRow.document_id)&&String(r.format)===format&&r.drive_file_id);
+  logs.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+  let file=null;
+  // First choice: the exact file ID previously recorded for this document+format.
+  for(const row of logs){
+    try{const candidate=DriveApp.getFileById(String(row.drive_file_id));if(!candidate.isTrashed()){file=candidate;break;}}catch(_){}
+  }
+  // Recovery path for an export made before Export_Log was populated with its file ID.
+  if(!file){
+    const files=folder.getFiles();
+    while(files.hasNext()){
+      const candidate=files.next();
+      if(!candidate.isTrashed()&&String(candidate.getDescription()||'')===marker){file=candidate;break;}
+    }
+  }
+  if(file){
+    const endpoint='https://www.googleapis.com/upload/drive/v3/files/'+encodeURIComponent(file.getId())+'?uploadType=media';
+    const response=UrlFetchApp.fetch(endpoint,{method:'patch',contentType:blob.getContentType()||'application/octet-stream',payload:blob.getBytes(),headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},muteHttpExceptions:true});
+    if(response.getResponseCode()<200||response.getResponseCode()>=300)throw new Error('File ekspor lama ditemukan, tetapi gagal diperbarui di Drive ('+response.getResponseCode()+').');
+    file.setName(filename);file.setDescription(marker);file.moveTo(folder);
+  }else{
+    file=folder.createFile(blob).setName(filename);file.setDescription(marker);
+  }
+  return file;
 }
 function createWorkspaceFile_(docRow,actor,isRetentionSnapshot){
   const type=String(docRow.doc_type||'proposal');

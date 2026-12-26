@@ -195,7 +195,56 @@
   }
   function addSection(){const title=prompt('Nama bagian dokumen:');if(!title)return;state.document.sections.push({id:uid(),key:uid(),title,content:'Tuliskan isi bagian ini.',table:[],images:[]});markDirty();render();}
   function workspaceUrl(doc){const id=doc.workspace_file_id||doc.google_doc_id;if(!id)return '';const type=doc.doc_type==='sheet'?'spreadsheets':doc.doc_type==='slides'?'presentation':'document';return `https://docs.google.com/${type}/d/${encodeURIComponent(id)}/edit`;}
-  async function exportDocument(format){try{const saved=await saveNow(true);if(!saved)throw new Error('Dokumen belum berhasil disimpan. Ekspor dihentikan agar isi terbaru tidak hilang.');const token=window.RUANG_SEKRETARIS_AUTH.token();const docId=await ensureDocumentId();if(format==='google'){const r=await A.exportGoogleDoc(token,docId);window.open(r.url,'_blank','noopener');window.RUANG_SEKRETARIS_APP.toast('Google Docs berhasil dibuat.');}else{const r=await A.exportFile(token,docId,format);window.open(r.url,'_blank','noopener');window.RUANG_SEKRETARIS_APP.toast(`File ${format.toUpperCase()} berhasil dibuat.`);}}catch(e){window.RUANG_SEKRETARIS_APP.toast(e.message,'error');}}
+  function downloadExportPayload(payload){
+    if(!payload||!payload.base64) {
+      const fallback=payload&&(payload.download_url||payload.url);
+      if(fallback){const link=document.createElement('a');link.href=fallback;link.target='_blank';link.rel='noopener';link.click();return;}
+      throw new Error('Server tidak mengirim data file untuk diunduh.');
+    }
+    const binary=atob(payload.base64);const chunkSize=0x8000;const chunks=[];
+    for(let offset=0;offset<binary.length;offset+=chunkSize){
+      const slice=binary.slice(offset,offset+chunkSize);const bytes=new Uint8Array(slice.length);
+      for(let i=0;i<slice.length;i++)bytes[i]=slice.charCodeAt(i);
+      chunks.push(bytes);
+    }
+    const blob=new Blob(chunks,{type:payload.mime_type||'application/octet-stream'});
+    const url=URL.createObjectURL(blob);const link=document.createElement('a');
+    link.href=url;link.download=payload.file_name||('Dokumen-OSIM.'+(payload.format||'bin'));
+    document.body.appendChild(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }
+  function compatibleExportFormats(doc){
+    const primary=doc.doc_type==='sheet'?'xlsx':doc.doc_type==='slides'?'pptx':'docx';
+    return doc.doc_type==='sheet'||doc.doc_type==='slides'?['pdf',primary]:['pdf','docx'];
+  }
+  async function exportDocument(format){
+    if(state.exporting){window.RUANG_SEKRETARIS_APP.toast('Ekspor dokumen ini sedang berjalan.','error');return;}
+    state.exporting=true;
+    try{
+      const saved=await saveNow(true);
+      if(!saved)throw new Error('Dokumen belum berhasil disimpan. Ekspor dihentikan agar isi terbaru tidak hilang.');
+      const token=window.RUANG_SEKRETARIS_AUTH.token();const docId=await ensureDocumentId();
+      if(format==='google'){
+        const r=await A.exportGoogleDoc(token,docId);window.open(r.url,'_blank','noopener');
+        window.RUANG_SEKRETARIS_APP.toast('Google Workspace berhasil dibuat.');return;
+      }
+      // The format selected by the user is always completed and downloaded first.
+      const primary=await A.exportFile(token,docId,format,true);
+      downloadExportPayload(primary);
+      window.RUANG_SEKRETARIS_APP.toast(`Unduhan utama ${format.toUpperCase()} berhasil dimulai. Format lain sedang disiapkan di Drive.`);
+      // Secondary compatible formats are persisted in Drive only; they do not
+      // open extra tabs or start surprise downloads on the user's device.
+      const secondary=compatibleExportFormats(state.document).filter(x=>x!==format);
+      (async()=>{
+        for(const nextFormat of secondary){
+          try{await A.exportFile(token,docId,nextFormat,false);}
+          catch(error){window.RUANG_SEKRETARIS_APP.toast(`Format ${nextFormat.toUpperCase()} belum berhasil disiapkan: ${error.message}`,'error');}
+        }
+        window.RUANG_SEKRETARIS_APP.toast('Antrean format tambahan selesai diproses.');
+      })();
+    }catch(e){window.RUANG_SEKRETARIS_APP.toast(e.message,'error');}
+    finally{state.exporting=false;}
+  }
   async function openDocument(token, id) { const data=await A.getDocument(token,id);setDocument(data.document);await hydrateImages(state.document);render(); }
   function startAutosave(){clearInterval(state.flushTimer);state.flushTimer=setInterval(()=>{if(state.document&&(state.dirty||state.photoQueue.length))saveNow(true);},C.AUTOSAVE_INTERVAL_MS);}
   window.addEventListener('beforeunload',e=>{if(state.document&&(state.dirty||state.photoQueue.length)){e.preventDefault();e.returnValue='';}});

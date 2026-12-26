@@ -28,7 +28,7 @@
     getAsset: (token, asset_id) => request('getAsset', { token, asset_id }),
     listAssets: token => request('listAssets', { token }),
     exportGoogleDoc: (token, document_id) => request('exportGoogleDoc', { token, document_id }),
-    exportFile: (token, document_id, format) => request('exportFile', { token, document_id, format }),
+    exportFile: (token, document_id, format, include_download = true) => request('exportFile', { token, document_id, format, include_download }),
     saveBranding: (token, data) => request('saveBranding', { token, data }),
     uploadBrandAsset: (token, payload) => request('uploadBrandAsset', { token, ...payload }),
     importTemplate: (token, template) => request('importTemplate', { token, template }),
