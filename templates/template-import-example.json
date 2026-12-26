@@ -1,0 +1,35 @@
+{
+  "template_id": "dokumen-contoh-v1",
+  "name": "Nama Format Dokumen",
+  "doc_type": "document",
+  "category_id": "dokumen-lain",
+  "category_name": "Dokumen Lainnya",
+  "description": "Ganti dengan ringkasan format berdasarkan dokumen referensi.",
+  "version": "1.0",
+  "page_size": "A4",
+  "orientation": "portrait",
+  "sections": [
+    {
+      "key": "cover",
+      "title": "Halaman Sampul",
+      "kind": "cover",
+      "content": "JUDUL DOKUMEN\nORGANISASI SISWA INTRA MADRASAH (OSIM)\nMAN 1 MESUJI",
+      "table": [],
+      "optional": false
+    },
+    {
+      "key": "main-content",
+      "title": "Isi Dokumen",
+      "content": "Tuliskan isi sesuai dokumen referensi.",
+      "table": [],
+      "optional": false
+    },
+    {
+      "key": "approval",
+      "title": "Lembar Pengesahan",
+      "content": "Tuliskan pihak yang mengesahkan sesuai dokumen referensi dan kewenangannya.",
+      "table": [],
+      "optional": true
+    }
+  ]
+}
